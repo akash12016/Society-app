@@ -18,7 +18,7 @@ input,select{background:#fff;border:1px solid #bbc;font-weight:400}
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const TYPES=['Guest','Delivery','Cab','Gas delivery','Grocery','Carpenter','Beautician','Repair','Pest control','Interior designer','Other'];
 const TABS=['Code','New entry','Visitors','Regulars','Parcels','History','Contacts','More'];
-let db,me,tab='Code',code='',acts=[],find='';
+let db,me,domain,tab='Code',code='',acts=[],find='';
 const say=t=>$('#msg').textContent=t;
 async function q(p){const{data,error}=await p;if(error){say(error.message);throw error}return data}
 const get=t=>q(db.from(t).select().order('id',{ascending:false}).limit(200));
@@ -43,16 +43,20 @@ async Regulars(){const a=await get('frequent');return list(a,f=>card(f.name,f.ty
 async Parcels(){const a=await get('parcels');return form('parcels',inp('flat','Flat')+inp('company','Courier / company'),'Keep parcel')+list(a,p=>card('Flat '+p.flat,p.company+' · '+p.status+' · '+when(p.created_at),p.status==='At gate'?btn('Collected',()=>upd('parcels',p.id,{status:'Collected'}),'g'):''))},
 async History(){const a=(await get('visitors')).filter(v=>['Inside','Left'].includes(v.status)&&(v.flat+' '+v.name).toLowerCase().includes(find));return form('find',inp('find','Flat or name',''),'Search')+list(a,v=>card(v.name,info(v)+' · In '+when(v.in_at)+' · Out '+when(v.out_at)))},
 async Contacts(){const a=await get('contacts');return ['Resident','Guard','Emergency'].map(k=>`<h3>${k}</h3>`+list(a.filter(c=>c.kind===k),c=>card((c.flat?c.flat+' · ':'')+c.name,c.phone,tel(c.phone)))).join('')+(me.role==='admin'?form('contacts',sel('kind',['Resident','Guard','Emergency'])+inp('flat','Flat (residents)','')+inp('name','Name')+inp('phone','Phone','required','tel'),'Add contact'):'')},
-async More(){const[i,n]=await Promise.all([get('incidents'),get('notices')]);return '<h3>Report incident</h3>'+form('incidents',inp('text','What happened?'),'Report')+list(i,x=>card(x.text,when(x.created_at)))+'<h3>Notices</h3>'+list(n,x=>card(x.text,when(x.created_at)))+btn('Sign out',async()=>{await db.auth.signOut();location.href='index.html'})}};
+async More(){const[i,n]=await Promise.all([get('incidents'),get('notices')]);return '<h3>Report incident</h3>'+form('incidents',inp('text','What happened?'),'Report')+list(i,x=>card(x.text,when(x.created_at)))+'<h3>Notices</h3>'+list(n,x=>card(x.text,when(x.created_at)))+btn('Sign out',async()=>{await db.auth.signOut();location.reload()})}};
 let turn=0;
 async function draw(){const t=++turn;acts=[];$('#nav').innerHTML=TABS.map(n=>btn(n,()=>{tab=n;say('')},n===tab?'on':'')).join('');const h=await views[tab]();if(t===turn)$('#v').innerHTML=h}
-async function run(f){try{await f();await draw()}catch(e){if(!$('#msg').textContent)say('Something went wrong. Try again.')}}
+async function run(f){try{await f();if(me?.approved)await draw()}catch(e){if(!$('#msg').textContent)say('Something went wrong. Try again.')}}
 document.addEventListener('click',e=>{const a=e.target.dataset.a;if(a!==undefined)run(acts[a])});
-document.addEventListener('submit',e=>{e.preventDefault();const id=e.target.id,v=Object.fromEntries(new FormData(e.target));if(v.flat)v.flat=v.flat.trim().toUpperCase();
+document.addEventListener('submit',e=>{e.preventDefault();const id=e.target.id,v=Object.fromEntries(new FormData(e.target));
+if(id==='login'){db.auth.signInWithPassword({email:v.username.trim().toLowerCase()+'@'+domain,password:v.password}).then(({error})=>error?say('Wrong username or password'):location.reload());return}
+if(v.flat)v.flat=v.flat.trim().toUpperCase();
 run(async()=>{if(id==='find'){find=v.find.toLowerCase();return}if(id==='new'){await ins('visitors',{...v,status:'Waiting'});tab='Visitors'}else await ins(id,v);say('Saved')})});
 setInterval(()=>{if(me&&tab==='Visitors'&&!document.hidden)run(()=>{})},20000);
 (async()=>{const src=await(await fetch('index.html',{cache:'no-store'})).text(),m=src.match(/createClient\('([^']+)','([^']+)'/);db=supabase.createClient(m[1],m[2]);
 const{data:{session}}=await db.auth.getSession();if(session)me=await q(db.from('profiles').select().eq('id',session.user.id).maybeSingle());
-if(!me?.approved||!['security','admin'].includes(me.role)){$('#v').innerHTML='<p>Log in as a guard or admin first.</p><a class="b" href="index.html">Go to login</a>';return}
+if(!me?.approved||!['security','admin'].includes(me.role)){domain=src.match(/const DOMAIN='([^']+)'/)[1];
+if(session){$('#v').innerHTML='<p>This account is not an approved guard or admin.</p>';$('#v').insertAdjacentHTML('beforeend',btn('Sign out',async()=>{await db.auth.signOut();location.reload()}))}
+else $('#v').innerHTML='<h2>Security login</h2>'+form('login',inp('username','Guard username')+inp('password','Password','required','password'),'Log in');return}
 run(()=>{})})().catch(()=>say('Could not start. Check index.html is in the same folder.'));
 </script></body></html>
