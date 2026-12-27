@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Society app</title>
+<style>
+:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;max-width:640px;margin:auto;padding:16px}
+h1{background:#343a8f;color:#fff;padding:16px;border-radius:16px;border-bottom:6px solid #ffb81f}
+input,select,button{font:inherit;padding:10px;margin:0 6px 6px 0;border-radius:8px;border:1px solid #888}
+button{font-weight:600}li{padding:8px 0;border-bottom:1px solid #8885}ul{padding:0;list-style:none}
+</style></head><body>
+<h1>Society app</h1><p id="msg" role="status"></p><div id="app">Loading…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('YOUR_PROJECT_URL','YOUR_ANON_KEY');
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const DOMAIN='YOUR_DOMAIN';
+let me,acts=[],forms=[];
+const say=t=>$('#msg').textContent=t;
+async function q(p){const{data,error}=await p;if(error){say(error.message);throw error}return data}
+function form(fields,label,run){const i=forms.push(run)-1;return `<form data-i="${i}">${fields.map(f=>{const[n,type]=f.split(':');return type&&type.includes('|')?`<select name="${n}">${type.split('|').map(o=>`<option>${o}</option>`).join('')}</select>`:`<input name="${n}" type="${type||'text'}" placeholder="${n}" aria-label="${n}" required>`}).join('')}<button>${label}</button></form>`}
+const btn=(label,run)=>`<button data-a="${acts.push(run)-1}">${label}</button>`;
+async function list(title,table,cols,actions=()=>''){
+const rows=await q(db.from(table).select().order('id',{ascending:false}).limit(100));
+return `<h2>${title}</h2><ul>${rows.map(r=>`<li>${cols.map(c=>esc(r[c])).join(' · ')} ${actions(r)}</li>`).join('')||'<li>Nothing yet</li>'}</ul>`}
+const set=(t,id,v)=>()=>q(db.from(t).update(v).eq('id',id)),del=(t,id)=>()=>q(db.from(t).delete().eq('id',id)),add=(t,extra={})=>v=>q(db.from(t).insert({...v,...extra}));
+const views={
+async resident(){const flat=me.flat;return form(['name'],'Create gate pass',add('visitors',{flat,status:'Expected'}))
++await list('Visitors','visitors',['name','status','code'],r=>r.status==='Waiting'?btn('Approve',set('visitors',r.id,{status:'Approved'}))+btn('Deny',set('visitors',r.id,{status:'Denied'})):'')
++form(['text'],'Raise complaint',add('complaints',{flat}))+await list('Complaints','complaints',['text','status'])
++form(['place:Clubhouse|Guest room|Tennis court','date:date'],'Book',add('bookings',{flat}))+await list('Bookings','bookings',['place','date'],r=>btn('Cancel',del('bookings',r.id)))
++await list('Dues','bills',['month','amount','paid'])+await list('Parking','parking',['slot','vehicle'])+await list('Notices','notices',['text'])
++btn('Send SOS',add('sos',{flat}).bind(null,{}))},
+async security(){return await list('SOS','sos',['flat','created_at'],r=>btn('Attended',del('sos',r.id)))
++form(['code'],'Allow entry',async v=>{const d=await q(db.from('visitors').update({status:'Inside'}).eq('code',v.code).eq('status','Expected').select());if(!d.length)throw say('Code not found')})
++form(['name','flat'],'Ask resident',v=>add('visitors',{status:'Waiting'})({...v,flat:v.flat.toUpperCase()}))
++await list('Gate log','visitors',['name','flat','status'],r=>r.status==='Approved'?btn('Entry',set('visitors',r.id,{status:'Inside'})):r.status==='Inside'?btn('Exit',set('visitors',r.id,{status:'Left'})):'')
++await list('Staff','staff',['name','job','present_on'],r=>btn('Present today',set('staff',r.id,{present_on:new Date().toLocaleDateString('en-CA')})))},
+async admin(){return await list('Members and requests','profiles',['name','flat','role','approved'],r=>(r.approved?'':btn('Approve',set('profiles',r.id,{approved:true})))+(r.id===me.id?'':btn('Remove',del('profiles',r.id))))
++form(['flat','month:month','amount:number'],'Add bill',add('bills'))+await list('Dues','bills',['flat','month','amount','paid'],r=>r.paid?'':btn('Mark paid',set('bills',r.id,{paid:true})))
++await list('Complaints','complaints',['flat','text','status'],r=>r.status==='Resolved'?'':btn('Resolve',set('complaints',r.id,{status:'Resolved'})))
++form(['text'],'Post notice',add('notices'))+await list('Notices','notices',['text'],r=>btn('Delete',del('notices',r.id)))
++form(['slot','flat','vehicle'],'Assign parking',add('parking'))+await list('Parking','parking',['slot','flat','vehicle'],r=>btn('Free',del('parking',r.id)))
++form(['name','job'],'Add staff',add('staff'))+await list('Staff','staff',['name','job','present_on'],r=>btn('Remove',del('staff',r.id)))}};
+async function draw(){
+acts=[];forms=[];const{data:{session}}=await db.auth.getSession();let h;
+const mail=u=>u.trim().toLowerCase()+'@'+DOMAIN;
+if(!session)h='<h2>Log in</h2>'+form(['username','password:password'],'Log in',v=>q(db.auth.signInWithPassword({email:mail(v.username),password:v.password})))
++'<h2>New user</h2>'+form(['username','password:password'],'Create account',v=>q(db.auth.signUp({email:mail(v.username),password:v.password})));
+else{me=await q(db.from('profiles').select().eq('id',session.user.id).maybeSingle());
+h=!me?form(['name','flat','role:resident|security'],'Request access',v=>add('profiles',{id:session.user.id})({...v,flat:v.flat.toUpperCase()})):!me.approved?'<p>Waiting for admin approval.</p>':await views[me.role]();
+h+=btn('Refresh',()=>{})+btn('Sign out',()=>q(db.auth.signOut()))}
+$('#app').innerHTML=h}
+async function run(fn){say('');try{await fn();await draw()}catch(e){if(!$('#msg').textContent)say('Something went wrong. Try again.')}}
+document.addEventListener('submit',e=>{e.preventDefault();run(()=>{const v=Object.fromEntries(new FormData(e.target));if(v.flat)v.flat=v.flat.trim().toUpperCase();return forms[e.target.dataset.i](v)})});
+document.addEventListener('click',e=>{const a=e.target.dataset.a;if(a!==undefined)run(acts[a])});
+draw();
+</script></body></html>
