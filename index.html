@@ -11,7 +11,7 @@ button{font-weight:600}li{padding:8px 0;border-bottom:1px solid #8885}ul{padding
 <script>
 const db=supabase.createClient('https://ygfyxydqbumnlmrtotfi.supabase.co','sb_publishable_ZqFffYhV47HzMnR_WCjjBA_ALAxThfQ');
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const DOMAIN='YOUR_DOMAIN';
+const DOMAIN='akash12016.github.io';
 let me,acts=[],forms=[];
 const say=t=>$('#msg').textContent=t;
 async function q(p){const{data,error}=await p;if(error){say(error.message);throw error}return data}
