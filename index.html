@@ -44,7 +44,7 @@ acts=[];forms=[];const{data:{session}}=await db.auth.getSession();let h;
 const mail=u=>u.trim().toLowerCase()+'@'+DOMAIN;
 if(!session)h='<h2>Log in</h2>'+form(['username','password:password'],'Log in',v=>q(db.auth.signInWithPassword({email:mail(v.username),password:v.password})))
 +'<h2>New user</h2>'+form(['username','password:password'],'Create account',v=>q(db.auth.signUp({email:mail(v.username),password:v.password})));
-else{me=await q(db.from('profiles').select().eq('id',session.user.id).maybeSingle());
+if(me?.approved&&me.role==='security')location.replace('security.html');
 h=!me?form(['name','flat','role:resident|security'],'Request access',v=>add('profiles',{id:session.user.id})({...v,flat:v.flat.toUpperCase()})):!me.approved?'<p>Waiting for admin approval.</p>':await views[me.role]();
 h+=btn('Refresh',()=>{})+btn('Sign out',()=>q(db.auth.signOut()))}
 $('#app').innerHTML=h}
